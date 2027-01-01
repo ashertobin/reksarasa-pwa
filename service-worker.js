@@ -1,80 +1,79 @@
 /* RUANG REKSARASA — Service Worker
- * Cache versi baru tanpa menghapus cache milik aplikasi lain.
+ * Network-first untuk navigasi, cache-first untuk aset lokal.
+ * Cache lama hanya dibersihkan jika milik Reksarasa.
  */
-const CACHE_PREFIX = 'reksarasa-';
-const CACHE_NAME = 'reksarasa-static-v2';
-const APP_SHELL = [
-  './',
-  './index.html',
-  './styles.css',
-  './app.js',
-  './manifest.json',
-  './icons/icon-192.png',
-  './icons/icon-512.png'
+const CACHE_PREFIX = "reksarasa-";
+const CACHE_NAME = "reksarasa-shell-v3";
+
+const CORE_FILES = [
+  "./",
+  "./index.html",
+  "./styles.css",
+  "./app.js",
+  "./manifest.json"
 ];
 
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(APP_SHELL))
-      .then(() => self.skipWaiting())
-  );
+const OPTIONAL_FILES = [
+  "./icons/icon-192.png",
+  "./icons/icon-512.png"
+];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    await cache.addAll(CORE_FILES);
+    await Promise.all(OPTIONAL_FILES.map(async (url) => {
+      try { await cache.add(url); } catch (_) { /* Ikon opsional; jangan gagalkan instalasi SW. */ }
+    }));
+    await self.skipWaiting();
+  })());
 });
 
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(
-        keys
-          .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
-          .map((key) => caches.delete(key))
-      ))
-      .then(() => self.clients.claim())
-  );
+self.addEventListener("activate", (event) => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys
+      .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+      .map((key) => caches.delete(key)));
+    await self.clients.claim();
+  })());
 });
 
-self.addEventListener('fetch', (event) => {
+self.addEventListener("fetch", (event) => {
   const request = event.request;
-  if (request.method !== 'GET') return;
+  if (request.method !== "GET") return;
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Navigation: prefer fresh HTML; use the saved app shell when offline.
-  if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request).then((response) => {
+  if (request.mode === "navigate") {
+    event.respondWith((async () => {
+      try {
+        const response = await fetch(request);
         if (response && response.ok) {
-          const copy = response.clone();
-          event.waitUntil(
-            caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy))
-          );
+          const cache = await caches.open(CACHE_NAME);
+          cache.put("./index.html", response.clone());
         }
         return response;
-      }).catch(async () => {
-        const cached = await caches.match('./index.html');
-        return cached || new Response(
-          'Ruang Reksarasa sedang tidak dapat dibuka. Periksa koneksi lalu coba lagi.',
-          { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }
-        );
-      })
-    );
+      } catch (_) {
+        return (await caches.match("./index.html")) ||
+          (await caches.match("./")) ||
+          Response.error();
+      }
+    })());
     return;
   }
 
-  // Cache-first untuk aset satu-origin; aset baru tersimpan saat pertama diminta.
-  event.respondWith(
-    caches.match(request).then((cached) => {
+  if (["style", "script", "image", "font"].includes(request.destination)) {
+    event.respondWith((async () => {
+      const cached = await caches.match(request);
       if (cached) return cached;
-      return fetch(request).then((response) => {
-        if (response && response.ok) {
-          const copy = response.clone();
-          event.waitUntil(
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy))
-          );
-        }
-        return response;
-      });
-    })
-  );
+      const response = await fetch(request);
+      if (response && response.ok) {
+        const cache = await caches.open(CACHE_NAME);
+        cache.put(request, response.clone());
+      }
+      return response;
+    })());
+  }
 });
