@@ -21,8 +21,8 @@
     button.id = INSTALL_BUTTON_ID;
     button.type = "button";
     button.className = "reksarasa-install-button";
-    button.textContent = "Pasang aplikasi";
-    button.setAttribute("aria-label", "Pasang aplikasi Reksarasa");
+    button.textContent = "Install aplikasi";
+    button.setAttribute("aria-label", "Install aplikasi Reksarasa");
     button.hidden = true;
     document.body.appendChild(button);
 
@@ -62,7 +62,7 @@
       event.preventDefault();
       deferredInstallPrompt = event;
       button.hidden = false;
-      button.textContent = "Pasang aplikasi";
+      button.textContent = "Install aplikasi";
     });
 
     window.addEventListener("appinstalled", () => {
